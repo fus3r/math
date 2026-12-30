@@ -1,0 +1,50 @@
+name: Build and check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.paper }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - paper: exposing-a-whole-generator
+            target: Positioning.FixedCayley.Main
+            check: Check.lean
+          - paper: sharp-robust-sensitivity
+            target: Positioning
+            check: Positioning.lean
+    defaults:
+      run:
+        working-directory: ${{ matrix.paper }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the files against the manifest posted on Zenodo
+        run: sha256sum -c SHA256SUMS
+
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch the Mathlib build cache
+        run: lake exe cache get
+
+      - name: Build
+        run: lake build ${{ matrix.target }}
+
+      - name: Check axioms
+        run: |
+          out=$(lake env lean ${{ matrix.check }} 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          if grep -q sorryAx <<< "$out"; then echo "A proof uses sorry."; exit 1; fi
+          [ "$(grep -c 'depends on axioms' <<< "$out")" -gt 0 ] || { echo "No axiom report found."; exit 1; }
+          extra=$(grep -o 'depends on axioms: \[[^]]*\]' <<< "$out" | sed 's/.*\[//; s/\]$//' | tr ',' '\n' | tr -d ' ' | grep -v -x -E 'propext|Classical\.choice|Quot\.sound' || true)
+          [ -z "$extra" ] || { echo "Unexpected axioms: $extra"; exit 1; }
