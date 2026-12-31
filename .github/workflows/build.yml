@@ -20,6 +20,9 @@ jobs:
           - paper: sharp-robust-sensitivity
             target: Positioning
             check: Positioning.lean
+          - paper: repetition-on-cycles
+            target: Positioning
+            check: Check.lean
     defaults:
       run:
         working-directory: ${{ matrix.paper }}
